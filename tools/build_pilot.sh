@@ -4,6 +4,20 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cd "$WORK"
+python - <<'PYCONFIG'
+import json, os
+from valhalla.config import get_config
+os.makedirs('tiles',exist_ok=True)
+from pathlib import Path
+placeholder=Path('valhalla_tiles.tar')
+placeholder.touch()
+d=get_config(tile_dir=os.path.abspath('tiles'),tile_extract=str(placeholder.resolve()))
+placeholder.unlink()
+d['mjolnir']['concurrency']=2
+for k in ('tile_url','traffic_extract','transit_dir','admin','timezone'):
+    d['mjolnir'].pop(k,None)
+json.dump(d,open('config.json','w'))
+PYCONFIG
 # Pilot rectangle for western Wallonia; no personal locations are used.
 # Download a public regional extract just once, then clip to the pilot area.
 if [ ! -s "$ROOT/pilot-source.osm.pbf" ]; then
@@ -12,17 +26,6 @@ if [ ! -s "$ROOT/pilot-source.osm.pbf" ]; then
   rm belgium.osm.pbf
 fi
 cp "$ROOT/pilot-source.osm.pbf" pilot.osm.pbf
-python - <<'PYCONFIG'
-import json, os
-from valhalla.config import get_config
-os.makedirs('tiles',exist_ok=True)
-d=get_config(tile_dir=os.path.abspath('tiles'))
-d['mjolnir']['tile_extract']=os.path.abspath('valhalla_tiles.tar')
-d['mjolnir']['concurrency']=2
-for k in ('tile_url','traffic_extract','transit_dir','admin','timezone'):
-    d['mjolnir'].pop(k,None)
-json.dump(d,open('config.json','w'))
-PYCONFIG
 python -m valhalla valhalla_build_tiles -c config.json pilot.osm.pbf
 curl --fail --location --retry 3 --silent --show-error https://raw.githubusercontent.com/valhalla/valhalla/3.9.3/scripts/valhalla_build_extract -o build_extract.py
 python build_extract.py -c config.json
