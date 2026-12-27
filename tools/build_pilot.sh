@@ -6,21 +6,24 @@ trap 'rm -rf "$WORK"' EXIT
 cd "$WORK"
 # Pilot rectangle for western Wallonia; no personal locations are used.
 # Download a public regional extract just once, then clip to the pilot area.
-curl --fail --location --retry 3 --silent --show-error https://download.geofabrik.de/europe/belgium-latest.osm.pbf -o belgium.osm.pbf
-osmium extract -b 3.25,50.20,4.70,50.72 -s complete_ways belgium.osm.pbf -o pilot.osm.pbf --overwrite
-rm belgium.osm.pbf
-python -m valhalla valhalla_build_config --mjolnir-tile-dir "$WORK/tiles" --mjolnir-tile-extract "$WORK/valhalla_tiles.tar" > config.json
-python - <<'PY'
-import json
-p='config.json'; d=json.load(open(p))
+if [ ! -s "$ROOT/pilot-source.osm.pbf" ]; then
+  curl --fail --location --retry 3 --silent --show-error https://download.geofabrik.de/europe/belgium-latest.osm.pbf -o belgium.osm.pbf
+  osmium extract -b 3.25,50.20,4.70,50.72 -s complete_ways belgium.osm.pbf -o "$ROOT/pilot-source.osm.pbf" --overwrite
+  rm belgium.osm.pbf
+fi
+cp "$ROOT/pilot-source.osm.pbf" pilot.osm.pbf
+python - <<'PYCONFIG'
+import json, os
+from valhalla.config import get_config
+d=get_config(tile_extract=os.path.abspath('valhalla_tiles.tar'),tile_dir=os.path.abspath('tiles'))
 d['mjolnir']['concurrency']=2
-# No network, traffic files or transit data for pilot.
 for k in ('tile_url','traffic_extract','transit_dir','admin','timezone'):
     d['mjolnir'].pop(k,None)
-json.dump(d,open(p,'w'))
-PY
+json.dump(d,open('config.json','w'))
+PYCONFIG
 python -m valhalla valhalla_build_tiles -c config.json pilot.osm.pbf
-python -m valhalla valhalla_build_extract -c config.json
+curl --fail --location --retry 3 --silent --show-error https://raw.githubusercontent.com/valhalla/valhalla/3.9.3/scripts/valhalla_build_extract -o build_extract.py
+python build_extract.py -c config.json
 test -s valhalla_tiles.tar
 # Validate actual routes and Turkish maneuver generation before packaging.
 python - <<'PY'
