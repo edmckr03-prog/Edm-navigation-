@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const script=fs.readFileSync(__dirname+'/app/src/main/assets/index.html','utf8').match(/<script>([\s\S]+)<\/script>/)[1];
-const html=fs.readFileSync(__dirname+'/app/src/main/assets/index.html','utf8');
+const script=fs.readFileSync(__dirname+'/app/src/main/assets/demo.html','utf8').match(/<script>([\s\S]+)<\/script>/)[1];
+const html=fs.readFileSync(__dirname+'/app/src/main/assets/demo.html','utf8');
 const ids={};const make=(id)=>({id, hidden:false,disabled:false,value:'',checked:false,textContent:'',style:{},classList:{toggle(){}},setAttribute(){},append(el){if(!this.value)this.value=el.value},checkValidity(){return true},parentElement:{textContent:'Test'},getBoundingClientRect(){return{width:430,height:350}}});
 for(const [,id] of html.matchAll(/id="([^"]+)"/g))ids[id]=make(id);
 ids.map.getContext=()=>new Proxy({measureText:t=>({width:t.length*7})},{get:(target,key)=>target[key]||(()=>{}),set:(t,k,v)=>(t[k]=v,true)});

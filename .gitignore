@@ -3,3 +3,7 @@
 local.properties
 **/build/
 *.iml
+app/src/main/assets/pilot/
+osm-source/
+__pycache__/
+app/src/main/assets/world.geojson

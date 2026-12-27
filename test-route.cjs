@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
-const html=fs.readFileSync(__dirname+'/app/src/main/assets/index.html','utf8');
+const html=fs.readFileSync(__dirname+'/app/src/main/assets/demo.html','utf8');
 const script=html.match(/<script>([\s\S]+)<\/script>/)[1];
 // Evaluate the same routing implementation and demo data independently of DOM.
 const from=script.indexOf('const nodes=');

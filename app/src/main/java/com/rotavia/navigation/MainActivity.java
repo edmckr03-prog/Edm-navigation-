@@ -9,6 +9,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
+import android.widget.FrameLayout;
+import android.view.ViewGroup;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -20,6 +24,9 @@ import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private WebView web;
+    private PilotRouter router;
+    private String mapData, worldData;
+    private final ExecutorService routeWorker=Executors.newSingleThreadExecutor();
     private static final int GPS_REQUEST=10;
     private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable update=new Runnable(){public void run(){
@@ -42,15 +49,25 @@ public class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new Bridge(),"RotaviaAndroid");
-        // Apply safe insets when Android enforces edge-to-edge.
-        web.setOnApplyWindowInsetsListener((v,insets)->{
-            if(Build.VERSION.SDK_INT>=30){
-                android.graphics.Insets a=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-                v.setPadding(a.left,a.top,a.right,a.bottom);
-            } else {v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());}
-            return insets;
-        });
-        setContentView(web);
+        router=new PilotRouter(this);
+        FrameLayout root=new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(18,40,31));
+        root.addView(web,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+        // Insets belong to the native parent, not the WebView's page padding.
+        if(Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+            getWindow().setStatusBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarContrastEnforced(false);
+            root.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Insets bars=insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                android.graphics.Insets ime=insets.getInsets(WindowInsets.Type.ime());
+                v.setPadding(bars.left,bars.top,bars.right,Math.max(bars.bottom,ime.bottom));
+                return WindowInsets.CONSUMED;
+            });
+        }
+        setContentView(root);
+        root.post(root::requestApplyInsets);
         try(java.io.InputStream in=getAssets().open("index.html")){
             java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
             byte[] buf=new byte[8192]; int n; while((n=in.read(buf))!=-1)out.write(buf,0,n);
@@ -58,6 +75,31 @@ public class MainActivity extends Activity {
         }catch(java.io.IOException ex){web.loadData("Uygulama dosyası okunamadı.","text/plain","UTF-8");}
     }
     public class Bridge{
+        @JavascriptInterface public String mapChunk(int offset){
+            try{
+                if(mapData==null)mapData=PilotRouter.read(getAssets().open("pilot/map.json"));
+                if(offset<0||offset>=mapData.length())return "";
+                return mapData.substring(offset,Math.min(mapData.length(),offset+120000));
+            }catch(Exception e){return "";}
+        }
+        @JavascriptInterface public String worldChunk(int offset){
+            try{
+                if(worldData==null)worldData=PilotRouter.read(getAssets().open("world.geojson"));
+                if(offset<0||offset>=worldData.length())return "";
+                return worldData.substring(offset,Math.min(worldData.length(),offset+120000));
+            }catch(Exception e){return "";}
+        }
+        @JavascriptInterface public void calculate(String payload,int token){
+            if(payload==null||payload.length()>8192)return;
+            routeWorker.submit(()->{
+                String result="";
+                try{result=router.route(payload);}
+                catch(Exception e){result="{\"error\":\"Bu bölge veya araç için rota hesaplanamadı. Başlangıç ve hedefi kontrol edin.\"}";}
+                catch(LinkageError e){result="{\"error\":\"Rota motoru bu cihazda açılamadı.\"}";}
+                final String message=result;
+                runOnUiThread(()->{if(web!=null)web.evaluateJavascript("window.pilotRouteResult("+token+","+JSONObject.quote(message)+")",null);});
+            });
+        }
         @JavascriptInterface public void startGps(){runOnUiThread(()->{
             if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
                 requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},GPS_REQUEST);
@@ -81,5 +123,5 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();handler.removeCallbacks(update);handler.post(update);}
     @Override protected void onPause(){handler.removeCallbacks(update);super.onPause();}
-    @Override protected void onDestroy(){handler.removeCallbacks(update);if(web!=null){web.removeJavascriptInterface("RotaviaAndroid");web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){handler.removeCallbacks(update);if(router!=null){routeWorker.submit(()->router.close());routeWorker.shutdown();}mapData=null;if(web!=null){web.removeJavascriptInterface("RotaviaAndroid");web.destroy();web=null;}super.onDestroy();}
 }
