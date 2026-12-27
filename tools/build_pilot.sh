@@ -15,7 +15,9 @@ cp "$ROOT/pilot-source.osm.pbf" pilot.osm.pbf
 python - <<'PYCONFIG'
 import json, os
 from valhalla.config import get_config
-d=get_config(tile_extract=os.path.abspath('valhalla_tiles.tar'),tile_dir=os.path.abspath('tiles'))
+os.makedirs('tiles',exist_ok=True)
+d=get_config(tile_dir=os.path.abspath('tiles'))
+d['mjolnir']['tile_extract']=os.path.abspath('valhalla_tiles.tar')
 d['mjolnir']['concurrency']=2
 for k in ('tile_url','traffic_extract','transit_dir','admin','timezone'):
     d['mjolnir'].pop(k,None)
